@@ -77,6 +77,8 @@ button:disabled{opacity:.45;cursor:default}
 .phplate{display:none}.stage.photo .phplate{display:block;position:absolute;left:50%;bottom:18px;transform:translateX(-50%);background:#15171c;color:#fff;font-weight:700;font-size:18px;padding:8px 24px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.25)}
 .stage .tag{z-index:2}
 .exc .row button{min-height:38px;padding:0 10px;font-size:14px}
+.seg{gap:6px}.seg span{font-weight:600;flex-basis:100%}.seg button{min-height:40px;border-radius:999px;flex:1 1 0}.seg button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#vsel{min-width:0;width:100%;flex-basis:220px}
 .home h2{font-size:clamp(30px,4vw,44px);font-weight:800}
 .lead{color:var(--mut);max-width:60ch;margin:6px 0 0}
 .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
@@ -160,19 +162,34 @@ const EXAMINERS=[
  {k:'robin',name:'Robin',g:'f',kv:'af_heart',voice:'airy',jk:'#127a4a',blurb:'American accent, friendly'},
  {k:'jordan',name:'Jordan',g:'m',kv:'am_michael',voice:'glassy',jk:'#5b3fa8',blurb:'American accent, relaxed'}];
 let EX=EXAMINERS[0];
-function setExaminer(k){EX=EXAMINERS.find(e=>e.k===k)||EXAMINERS[Math.random()*EXAMINERS.length|0];
+function setExaminer(k){const vg=forcedGender();let pool=EXAMINERS.filter(e=>(S.set.eg==='any'||e.g===S.set.eg)&&(!vg||e.g===vg));if(!pool.length)pool=EXAMINERS;
+  EX=pool.find(e=>e.k===k)||pool[Math.random()*pool.length|0];
   const host=document.getElementById('person');if(host&&window.AV){AV.mount(host,EX);AV.mountStage(stage,EX)}
   $('#plate').textContent=EX.name}
 /* device voices: rank the most human-sounding ones first */
 function devVoices(){try{const v=(window.speechSynthesis&&speechSynthesis.getVoices())||[];
   const score=x=>(/natural|neural|online|premium|enhanced|siri|wavenet/i.test(x.name)?10:0)+(/google uk|google us/i.test(x.name)?6:0)+(/en-GB/i.test(x.lang)?3:/en-(US|AU|IE|IN|CA)/i.test(x.lang)?2:0)+(x.localService===false?2:0)-(/compact|espeak|robot|novelty|whisper|zarvox|bad news|bells|boing|bubbles|cellos|trinoids|albert|jester|organ/i.test(x.name)?20:0);
   return v.filter(x=>/^en/i.test(x.lang)).sort((a,b)=>score(b)-score(a))}catch(e){return[]}}
-function devSpeak(text){return new Promise(res=>{try{const ss=window.speechSynthesis;if(!ss)return res();ss.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-GB';u.rate=0.95*S.set.rate;
-  const vs=devVoices();const v=(S.set.dv&&vs.find(x=>x.name===S.set.dv))||(window.AV?AV.pickVoice(vs,EX.g):vs[0]);if(v){u.voice=v;u.lang=v.lang}
-  if(window.AV){u.pitch=S.set.dv?1:AV.pitchFor(v,EX.g);AV.plan(text,u.rate);u.onstart=()=>AV.start();u.onboundary=e=>AV.boundary(e.charIndex,e.name)}
+/* every voice the page can use, with its gender where we can tell */
+const FEM=/\b(female|woman|zira|hazel|susan|sonia|libby|jenny|aria|samantha|karen|moira|tessa|serena|kate|fiona|victoria|allison|ava|avamultilingual|joanna|emma|emmamultilingual|amy|olivia|natasha|clara|michelle|nancy|catherine|martha|veena|isha|shelley|sandy|flo|kathy|vicki|heera|neerja|ana|emily|maisie|molly|luna|leah|yan|rosa|ezinne|asilia|imani|rehema|elizabeth|ashley|cora|jane|monica|nova|sara|salli|kimberly|ivy|kendra|ruth|amber|annette|elsa|freya|bella|nicole|isabella|lily|alice|heart|sky|jessica|river|kore|aoede|alloy|tina|kylie|niamh|abbi|hollie|sonia|mia|ada|aditi|raveena|nicky|siri female)\b/i;
+const MAL=/\b(male|man|david|mark|guy|ryan|thomas|george|daniel|fred|oliver|arthur|aaron|james|brian|brianmultilingual|eric|christopher|roger|steffan|william|liam|rishi|tom|lee|gordon|reed|ralph|bruce|andrew|andrewmultilingual|davis|tony|jason|brandon|jacob|ken|connor|mitchell|wayne|luke|abeo|chilemba|elimu|prabhat|duncan|alfie|elliot|ethan|noah|kai|michael|lewis|fenrir|puck|adam|echo|onyx|fable|matthew|joey|justin|kevin|russell|ravi|nathan|aaron|siri male)\b/i;
+function vGender(n){const f=FEM.test(n),m=MAL.test(n);return f&&!m?'f':m&&!f?'m':null}
+const KV=[['bf_emma','Emma','f','British'],['bf_isabella','Isabella','f','British'],['bf_alice','Alice','f','British'],['bf_lily','Lily','f','British'],['bm_george','George','m','British'],['bm_lewis','Lewis','m','British'],['bm_daniel','Daniel','m','British'],['bm_fable','Fable','m','British'],
+  ['af_heart','Heart','f','American'],['af_bella','Bella','f','American'],['af_nicole','Nicole','f','American'],['af_sarah','Sarah','f','American'],['af_sky','Sky','f','American'],['am_michael','Michael','m','American'],['am_fenrir','Fenrir','m','American'],['am_puck','Puck','m','American'],['am_adam','Adam','m','American']];
+const CV=[['rounded','Rounded'],['airy','Airy'],['glassy','Glassy'],['buttery','Buttery']];
+const shortName=n=>n.replace(/^Microsoft\s+/i,'').replace(/\s*-\s*English.*$/i,'').replace(/\s*\(Natural\)/i,' (natural)');
+function forcedGender(){const v=S.set.vsel||'';if(v.startsWith('k:')){const k=KV.find(x=>x[0]===v.slice(2));return k?k[2]:null}if(v.startsWith('d:'))return vGender(v.slice(2));return null}
+function chosen(auto){const v=auto?'':(S.set.vsel||'');if(v==='off')return{t:'off'};
+  if(v.startsWith('k:')&&K.ready&&!inArtifact)return{t:'ai',id:v.slice(2)};
+  if(v.startsWith('c:')&&cap.tts)return{t:'claude',id:v.slice(2)};
+  if(v.startsWith('d:')){const d=devVoices().find(x=>x.name===v.slice(2));if(d)return{t:'device',voice:d}}
+  if(cap.tts)return{t:'claude',id:EX.voice};if(K.ready&&!inArtifact)return{t:'ai',id:EX.kv};return{t:'device'}}
+function devSpeak(text,auto){return new Promise(res=>{try{const ss=window.speechSynthesis;if(!ss)return res();ss.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-GB';u.rate=0.95*S.set.rate;
+  const vs=devVoices();const ch=chosen(auto);const forced=ch.t==='device'&&ch.voice;const v=forced||(window.AV?AV.pickVoice(vs,EX.g):vs[0]);if(v){u.voice=v;u.lang=v.lang}
+  if(window.AV){u.pitch=forced?1:AV.pitchFor(v,EX.g);AV.plan(text,u.rate);u.onstart=()=>AV.start();u.onboundary=e=>AV.boundary(e.charIndex,e.name)}
   let done=false;const fin=()=>{window.AV&&AV.stop();if(!done){done=true;res()}};u.onend=u.onerror=fin;ss.speak(u);setTimeout(fin,Math.max(5000,text.length*110))}catch(e){res()}})}
 /* ---- natural human-like voices: Kokoro neural TTS running in the browser (downloads once, then cached) ---- */
-if(S.set.voice==='claude')S.set.voice='auto';
+if(S.set.vsel==null){S.set.vsel=S.set.voice==='off'?'off':S.set.dv?'d:'+S.set.dv:''}if(!S.set.eg)S.set.eg='any';
 const inArtifact=!!(window.claude&&window.claude.use);
 const K={tts:null,ready:false,loading:false,pct:0,err:null,cache:new Map(),q:Promise.resolve()};
 async function loadKokoro(){if(K.ready||K.loading||inArtifact)return;K.loading=true;K.err=null;voiceNote();
@@ -185,8 +202,8 @@ function kGen(text,kv){const key=kv+'|'+S.set.rate+'|'+text;
     if(K.cache.size>60)K.cache.delete(K.cache.keys().next().value)}
   return K.cache.get(key)}
 const sentences=t=>t.split(/(?<=[.?!])\s+/).map(x=>x.trim()).filter(Boolean);
-function engine(){const v=S.set.voice;if(v==='off'||v==='device')return v;if(cap.tts)return'claude';if(K.ready)return'ai';return'device'}
-function prefetch(text){try{if(engine()==='ai'&&text)sentences(text).forEach(x=>kGen(x,EX.kv))}catch(e){}}
+function engine(auto){return chosen(auto).t}
+function prefetch(text){try{const c=chosen();if(c.t==='ai'&&text)sentences(text).forEach(x=>kGen(x,c.id))}catch(e){}}
 let AC=null,AN=null,SRC=null,LBUF=null,lvlRaf=0,spkId=0;
 function ac(){if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C();AN=AC.createAnalyser();AN.fftSize=1024;AN.connect(AC.destination);LBUF=new Uint8Array(AN.fftSize)}return AC}
 document.addEventListener('pointerdown',()=>{try{const c=ac();if(c&&c.state==='suspended')c.resume()}catch(e){}},{passive:true});
@@ -200,13 +217,13 @@ function playRaw(raw,text,my){return new Promise(res=>{const c=ac();if(!c||my!==
   if(window.AV){AV.plan(text,S.set.rate);AV.fit&&AV.fit(buf.duration*1000);AV.start()}
   SRC.start();levelLoop()})}
 const timeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('slow')),ms))]);
-async function aiSpeak(text,my){const parts=sentences(text);parts.forEach(x=>kGen(x,EX.kv));
-  for(const x of parts){if(my!==spkId)return;const raw=await timeout(kGen(x,EX.kv),25000);if(my!==spkId)return;talk(true,EX.name+' is speaking');await playRaw(raw,x,my)}}
-async function speak(text){hush();const my=++spkId;speaking=true;const e=engine();
+async function aiSpeak(text,my,id){const parts=sentences(text);parts.forEach(x=>kGen(x,id));
+  for(const x of parts){if(my!==spkId)return;const raw=await timeout(kGen(x,id),25000);if(my!==spkId)return;talk(true,EX.name+' is speaking');await playRaw(raw,x,my)}}
+async function speak(text,auto){hush();const my=++spkId;speaking=true;const ch=chosen(auto),e=ch.t;
   talk(true,e==='ai'?EX.name+' is about to speak…':EX.name+' is speaking');
-  try{if(e==='claude'){window.AV&&AV.plan(text,S.set.rate);await cap.tts.speak(text,{voice:EX.voice,rate:S.set.rate,language:'en'})}
-    else if(e==='ai'){await aiSpeak(text,my)}else if(e==='device'){await devSpeak(text)}}
-  catch(err){if(!(err&&err.code==='viewer_stopped')&&e!=='off'&&my===spkId)await devSpeak(text)}
+  try{if(e==='claude'){window.AV&&AV.plan(text,S.set.rate);await cap.tts.speak(text,{voice:ch.id,rate:S.set.rate,language:'en'})}
+    else if(e==='ai'){await aiSpeak(text,my,ch.id)}else if(e==='device'){await devSpeak(text,auto)}}
+  catch(err){if(!(err&&err.code==='viewer_stopped')&&e!=='off'&&my===spkId)await devSpeak(text,auto)}
   if(my===spkId){window.AV&&AV.stop();speaking=false;talk(false,'Your turn')}}
 const pick=a=>a[Math.random()*a.length|0];
 const ACK=['Okay.','Right.','Thank you.','Alright.','I see.','Okay, thank you.','Mm-hm.'];
@@ -230,7 +247,7 @@ async function stopListen(){if(!listening)return;listening=false;try{if(cap.dict
 /* ---------- capabilities ---------- */
 async function initCaps(){if(!(window.claude&&window.claude.use))return;
   const u=n=>window.claude.use(n).catch(()=>null);
-  u('tts').then(t=>{cap.tts=t;voiceNote();if(t&&window.AV){try{t.onPosition(({ms})=>AV.position(ms));t.onState(({state})=>{if(state==='idle')AV.stop()})}catch(e){}}renderSettingsNote()});
+  u('tts').then(t=>{cap.tts=t;voiceNote();try{document.getElementById('vsel')&&home()}catch(e){}if(t&&window.AV){try{t.onPosition(({ms})=>AV.position(ms));t.onState(({state})=>{if(state==='idle')AV.stop()})}catch(e){}}renderSettingsNote()});
   u('dictation').then(d=>{cap.dict=d;if(d){d.onFinal(({text})=>onFinalCb&&onFinalCb(text));d.onPartial(({text})=>onPartCb&&onPartCb(text));d.onState(({state})=>{if(state==='idle'&&listening){listening=false;micUI&&micUI(false)}})}renderSettingsNote()});
   u('sample').then(s=>{cap.sample=s;renderSettingsNote()});
   const [db,user]=await Promise.all([u('db'),u('user')]);
@@ -298,12 +315,14 @@ function home(){view='home';hush();meters();talk(false,'Examiner ready');
    <button class="mode" data-m="p2"><b>Part 2 cue card</b><span>1 minute to plan, 2 minutes to talk</span></button>
    <button class="mode" data-m="p3"><b>Part 3 discussion</b><span>5 deeper follow-up questions</span></button>
   </div>
-  <div class="box"><b>Choose your examiner</b><p class="note" style="margin:2px 0 10px">Each examiner has their own human-sounding voice and accent. Tap Listen to hear them.</p>
+  <div class="box"><b>Choose your examiner</b><p class="note" style="margin:2px 0 10px">Pick a female or male examiner, then choose any voice below. Tap Listen to hear them.</p>
+   <div class="row seg" role="group" aria-label="Examiner gender" style="margin-bottom:10px"><span>Examiner</span>${[['any','Any'],['f','Female'],['m','Male']].map(([k,l])=>`<button data-eg="${k}" class="${S.set.eg===k?'on':''}" aria-pressed="${S.set.eg===k}">${l}</button>`).join('')}</div>
    <div id="vbox" class="row" style="margin-bottom:10px"></div>
-   <div class="exs">${EXAMINERS.map(e=>`<div class="exc ${S.set.ex===e.k?'sel':''}" data-ex="${e.k}"><span class="thumb">${window.AV?AV.thumb(e):''}</span><b>${e.name}</b><small class="note">${e.blurb}</small><div class="row"><button data-pick="${e.k}">Choose</button><button data-hear="${e.k}" aria-label="Listen to ${e.name}">▶ Listen</button></div></div>`).join('')}
-   <div class="exc ${S.set.ex==='random'?'sel':''}" data-ex="random"><span class="swatch" style="background:linear-gradient(90deg,#d7263d,#1f2a44,#127a4a,#5b3fa8)"></span><b>Surprise me</b><small class="note">A different examiner each test, like the real exam</small><div class="row"><button data-pick="random">Choose</button></div></div></div></div>
-  <div class="box"><div class="row"><label for="voice">Voice source</label><select id="voice"><option value="auto">Natural human-like voice</option><option value="device">This device’s built-in voice</option><option value="off">No voice (read only)</option></select>
-   <span id="dvWrap" class="row"><label for="dv">Device voice</label><select id="dv"></select></span>
+   <div class="exs">${EXAMINERS.map(e=>`<div class="exc ${S.set.ex===e.k?'sel':''} ${S.set.eg!=='any'&&e.g!==S.set.eg?'hide':''}" data-ex="${e.k}"><span class="thumb">${window.AV?AV.thumb(e):''}</span><b>${e.name}</b><small class="note">${e.blurb}</small><div class="row"><button data-pick="${e.k}">Choose</button><button data-hear="${e.k}" aria-label="Listen to ${e.name}">▶ Listen</button></div></div>`).join('')}
+   <div class="exc ${S.set.ex==='random'?'sel':''}" data-ex="random"><span class="swatch" style="background:linear-gradient(90deg,#d7263d,#1f2a44,#127a4a,#5b3fa8)"></span><b>Surprise me</b><small class="note">A different examiner each test, like the real exam</small><div class="row"><button data-pick="random">Choose</button></div></div></div>
+   <div class="row" style="margin-top:12px"><label for="vsel"><b>Voice</b></label><select id="vsel" style="flex:1;max-width:100%"></select><button id="vhear">▶ Listen</button></div>
+   <p class="note" id="vhint" style="margin:6px 0 0"></p></div>
+  <div class="box"><div class="row">
    <label for="rate">Speed</label><select id="rate"><option value="0.85">Slow</option><option value="1">Normal</option><option value="1.15">Fast</option></select></div>
    <label class="chk"><input type="checkbox" id="veil"> Hide question text until I tap it (like the real test)</label>
    <label class="chk"><input type="checkbox" id="autoNext"> Ask the next question automatically</label>
@@ -313,14 +332,25 @@ function home(){view='home';hush();meters();talk(false,'Examiner ready');
    <div class="row" style="margin-top:10px"><input type="search" id="q" placeholder="Search, e.g. weather, decision, river" style="flex:1"><select id="qp"><option value="all">All parts</option><option value="1">Part 1</option><option value="2">Part 2</option><option value="3">Part 3</option></select><select id="qu"><option value="all">All</option><option value="todo">Not answered yet</option><option value="done">Answered</option></select></div>
    <div class="res" id="res"></div></details>
   <div class="row"><button id="reset">Reset progress</button><span class="note">${BANK.p1.length} Part 1 questions, ${BANK.p2.length} cue cards and ${BANK.p3.length} Part 3 questions from your 16 files, with duplicates removed.</span></div>`;
-  const fillDv=()=>{const vs=devVoices();$('#dv').innerHTML='<option value="">Match the examiner (automatic)</option>'+vs.map(v=>`<option>${esc(v.name)}</option>`).join('');$('#dv').value=S.set.dv||'';$('#dvWrap').classList.toggle('hide',S.set.voice!=='device')};
-  fillDv();try{speechSynthesis.onvoiceschanged=fillDv}catch(e){}
-  $('#dv').onchange=e=>{S.set.dv=e.target.value;save();devSpeak('Hello, I’ll be your examiner today.')};
-  panel.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{S.set.ex=b.dataset.pick;save();panel.querySelectorAll('.exc').forEach(c=>c.classList.toggle('sel',c.dataset.ex===S.set.ex));setExaminer(S.set.ex);if(S.set.ex!=='random')speak(`Hello, my name is ${EX.name}, and I’ll be your examiner today.`)});
-  panel.querySelectorAll('[data-hear]').forEach(b=>b.onclick=()=>{setExaminer(b.dataset.hear);speak(`Hello, my name is ${EX.name}. Could you tell me your full name, please?`)});
+  const fillV=()=>{const g=S.set.eg,ok=x=>g==='any'||!x||x===g,sel=$('#vsel');if(!sel)return;
+    let h='<option value="">Automatic: best voice for the examiner</option>';
+    if(!inArtifact)h+=`<optgroup label="Natural voices (download once, 90 MB)">${KV.filter(x=>ok(x[2])).map(x=>`<option value="k:${x[0]}">${x[1]}, ${x[3]} ${x[2]==='f'?'woman':'man'}</option>`).join('')}</optgroup>`;
+    if(cap.tts)h+=`<optgroup label="Claude voices">${CV.map(x=>`<option value="c:${x[0]}">${x[1]}</option>`).join('')}</optgroup>`;
+    const dv=devVoices().filter(v=>ok(vGender(v.name))),ms=dv.filter(v=>/microsoft/i.test(v.name)),ot=dv.filter(v=>!/microsoft/i.test(v.name));
+    const o=v=>`<option value="d:${esc(v.name)}">${esc(shortName(v.name))}${vGender(v.name)?'':' · '+esc(v.lang)}</option>`;
+    if(ms.length)h+=`<optgroup label="Microsoft voices (this browser)">${ms.map(o).join('')}</optgroup>`;
+    if(ot.length)h+=`<optgroup label="Other voices on this device">${ot.map(o).join('')}</optgroup>`;
+    h+='<option value="off">No voice (read only)</option>';sel.innerHTML=h;sel.value=S.set.vsel||'';if(sel.value!==(S.set.vsel||''))sel.value='';
+    const all=devVoices();$('#vhint').textContent=(all.some(v=>/microsoft/i.test(v.name))?`${all.length} voices found in this browser.`:`Microsoft voices such as Ava and Andrew only appear in the Microsoft Edge browser. This browser has ${all.length} English voice${all.length===1?'':'s'}.`)+(S.set.vsel&&S.set.vsel.startsWith('k:')&&!K.ready?' Natural voices are downloading; the device voice is used until they are ready.':'')};
+  fillV();try{speechSynthesis.onvoiceschanged=fillV}catch(e){}
+  $('#vsel').onchange=e=>{S.set.vsel=e.target.value;save();if(S.set.vsel.startsWith('k:')&&!K.ready)loadKokoro();const g=forcedGender();if(g&&EX.g!==g){setExaminer(S.set.ex);panel.querySelectorAll('.exc').forEach(c=>c.classList.toggle('sel',c.dataset.ex===EX.k))}fillV();if(S.set.vsel!=='off')speak(`Hello, my name is ${EX.name}, and I’ll be your examiner today.`)};
+  $('#vhear').onclick=()=>speak(`Hello, my name is ${EX.name}. Could you tell me your full name, please?`);
+  panel.querySelectorAll('[data-eg]').forEach(b=>b.onclick=()=>{S.set.eg=b.dataset.eg;const g=forcedGender();if(g&&S.set.eg!=='any'&&g!==S.set.eg)S.set.vsel='';const ex=EXAMINERS.find(e=>e.k===S.set.ex);if(ex&&S.set.eg!=='any'&&ex.g!==S.set.eg)S.set.ex='random';save();setExaminer(S.set.ex);home();const v=document.getElementById('vsel');v&&v.scrollIntoView({block:'center'})});
+  panel.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{S.set.ex=b.dataset.pick;const ex=EXAMINERS.find(e=>e.k===S.set.ex),g=forcedGender();if(ex&&g&&ex.g!==g){S.set.vsel='';fillV()}save();panel.querySelectorAll('.exc').forEach(c=>c.classList.toggle('sel',c.dataset.ex===S.set.ex));setExaminer(S.set.ex);if(S.set.ex!=='random')speak(`Hello, my name is ${EX.name}, and I’ll be your examiner today.`)});
+  panel.querySelectorAll('[data-hear]').forEach(b=>b.onclick=()=>{const g=forcedGender();const ex=EXAMINERS.find(e=>e.k===b.dataset.hear);const keep=S.set.vsel;if(g&&ex&&ex.g!==g)S.set.vsel='';setExaminer(b.dataset.hear);S.set.vsel=keep;speak(`Hello, my name is ${EX.name}. Could you tell me your full name, please?`,!!(g&&ex&&ex.g!==g))});
   voiceNote();
-  $('#voice').value=S.set.voice;$('#rate').value=String(S.set.rate);$('#veil').checked=S.set.veil;$('#autoNext').checked=S.set.autoNext;
-  ['voice','rate'].forEach(k=>$('#'+k).onchange=e=>{S.set[k]=k==='rate'?+e.target.value:e.target.value;save();$('#dvWrap').classList.toggle('hide',S.set.voice!=='device')});
+  $('#rate').value=String(S.set.rate);$('#veil').checked=S.set.veil;$('#autoNext').checked=S.set.autoNext;
+  $('#rate').onchange=e=>{S.set.rate=+e.target.value;save()};
   ['veil','autoNext'].forEach(k=>$('#'+k).onchange=e=>{S.set[k]=e.target.checked;save()});
   panel.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>startTest(b.dataset.m));
   $('#reset').onclick=()=>ask('Clear the record of answered questions and your score history? This can’t be undone.',()=>{used.a.clear();used.b.clear();used.c.clear();S.hist=[];save();home()});
