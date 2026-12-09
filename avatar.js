@@ -127,6 +127,79 @@ function plan(text) {
   return {seq, total: acc};
 }
 
+
+/* ---------- photo examiners: the real photo is warped every frame ---------- */
+const PHOTOS = {"jordan": {"m": {"x": 192, "y": 316, "hw": 50, "lip": 13, "chin": 388, "tilt": -0.04}, "eyes": [{"x": 130, "y": 212, "w": 44, "h": 16}, {"x": 236, "y": 211, "w": 44, "h": 16}], "src": "examiners/jordan.webp", "face": "examiners/jordan-face.webp"}, "alex": {"m": {"x": 196, "y": 276, "hw": 42, "lip": 10, "chin": 330, "tilt": 0}, "eyes": [{"x": 157, "y": 170, "w": 38, "h": 13}, {"x": 243, "y": 172, "w": 38, "h": 13}], "src": "examiners/alex.webp", "face": "examiners/alex-face.webp"}, "robin": {"m": {"x": 226, "y": 275, "hw": 26, "lip": 10, "chin": 318, "tilt": -0.03}, "eyes": [{"x": 191, "y": 200, "w": 30, "h": 11}, {"x": 259, "y": 197, "w": 30, "h": 11}], "src": "examiners/robin.webp", "face": "examiners/robin-face.webp"}, "sam": {"m": {"x": 246, "y": 256, "hw": 30, "lip": 9, "chin": 292, "tilt": -0.15}, "eyes": [{"x": 196, "y": 211, "w": 34, "h": 13}, {"x": 271, "y": 188, "w": 34, "h": 13}], "src": "examiners/sam.webp", "face": "examiners/sam-face.webp"}};
+const ph = {ok: false, k: null, stage: null, cv: null, ctx: null, img: null, base: null, work: null, wctx: null, plate: null, W: 480, H: 600};
+function samp(B, W, H, x, y, out, o) {
+  if (x < 0) x = 0; if (y < 0) y = 0; if (x > W - 1.001) x = W - 1.001; if (y > H - 1.001) y = H - 1.001;
+  const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = (y0 * W + x0) * 4, j = i + W * 4;
+  for (let c = 0; c < 3; c++) out[o + c] = (B[i + c] * (1 - fx) + B[i + 4 + c] * fx) * (1 - fy) + (B[j + c] * (1 - fx) + B[j + 4 + c] * fx) * fy;
+  out[o + 3] = 255;
+}
+function warpMouth(m, t) {
+  const Lm = PHOTOS[ph.k].m, B = ph.base, W = ph.W, H = ph.H, hw = Lm.hw, c = Math.cos(Lm.tilt), s = Math.sin(Lm.tilt);
+  const open = m.o * (1 - m.p), D = open * hw * .4 + m.fv * 1.2, ow = hw * .8, sx = 1 + .12 * m.w - .26 * m.r, vc = Lm.chin - Lm.y;
+  const x0 = Math.max(0, Math.floor(Lm.x - hw * 1.9)), x1 = Math.min(W, Math.ceil(Lm.x + hw * 1.9)), y0 = Math.max(0, Math.floor(Lm.y - hw * .8)), y1 = Math.min(H, Math.ceil(Lm.chin + 46 + D));
+  const w = x1 - x0, h = y1 - y0, img = ph.wctx.createImageData(w, h), O = img.data;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const o = ((y - y0) * w + (x - x0)) * 4, dx = x - Lm.x, dy = y - Lm.y, u = dx * c + dy * s, v = -dx * s + dy * c;
+    const fxl = Math.exp(-Math.pow(Math.abs(u) / ow, 3)), fxj = Math.exp(-Math.pow(Math.abs(u) / (hw * 1.25), 4)), fx = fxj, band = Math.exp(-Math.pow(v / (hw * .55), 2)) * Math.exp(-Math.pow(u / (hw * 1.6), 4));
+    const us = u / (1 + (sx - 1) * band); let vs = v;
+    if (v > 0) {
+      const fy = v <= vc ? 1 : Math.max(0, 1 - (v - vc) / 44), kk = Math.min(1, v / (Lm.lip * 2.2)), dv = D * (fxl * (1 - kk) + fxj * kk) * fy; vs = v - dv + 1.3 * m.p * fx * Math.exp(-Math.pow(v / Lm.lip, 2));
+      if (vs < 0 && dv > .6) {
+        const tt = v / dv, edge = Math.min(1, Math.min(v, dv - v) / 2.2), au = Math.abs(u), dep = Math.sin(Math.PI * tt) * (1 - au / ow);
+        let r = 92 - 50 * dep, g = 34 - 22 * dep, b = 38 - 24 * dep;
+        if (tt < .32 && au < hw * .78 && m.th > .15) { const k = Math.min(1, m.th * 1.4) * (1 - au / (hw * .78)) ** .3; r = r + (232 - r) * k; g = g + (226 - g) * k; b = b + (214 - b) * k; }
+        else if (tt > .8 && au < hw * .6 && m.th > .5) { const k = .7 * (1 - au / (hw * .6)); r = r + (214 - r) * k; g = g + (204 - g) * k; b = b + (192 - b) * k; }
+        else if (tt > .55 && au < hw * .55) { const k = .7 * (1 - au / (hw * .55)) * Math.min(1, (tt - .55) * 4); r = r + (160 - r) * k; g = g + (66 - g) * k; b = b + (72 - b) * k; }
+        samp(B, W, H, Lm.x + u * c, Lm.y + u * s, O, o); const e = Math.max(0, Math.min(1, edge));
+        O[o] = O[o] * (1 - e) + r * e; O[o + 1] = O[o + 1] * (1 - e) + g * e; O[o + 2] = O[o + 2] * (1 - e) + b * e; continue;
+      }
+    } else vs = v + D * .14 * fx * Math.max(0, 1 + v / (Lm.lip * 2.2));
+    samp(B, W, H, Lm.x + us * c - vs * s, Lm.y + us * s + vs * c, O, o);
+  }
+  ph.wctx.putImageData(img, x0, y0);
+}
+function warpEye(e, blink, raise) {
+  const B = ph.base, W = ph.W, H = ph.H, x0 = Math.max(0, Math.floor(e.x - e.w * .95)), x1 = Math.min(W, Math.ceil(e.x + e.w * .95)), y0 = Math.max(0, Math.floor(e.y - e.h * 3.6)), y1 = Math.min(H, Math.ceil(e.y + e.h * .8));
+  const w = x1 - x0, h = y1 - y0, img = ph.wctx.createImageData(w, h), O = img.data, top = e.y - e.h * .55, lid = blink * (e.h * 1.15);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+    const o = ((y - y0) * w + (x - x0)) * 4, fx = Math.exp(-Math.pow((x - e.x) / (e.w * .62), 6));
+    let sy = y; const by = (y - (e.y - e.h * 3.2)) / (e.h * 2.6); if (by > 0 && by < 1) sy = y + raise * Math.sin(Math.PI * by) * Math.exp(-Math.pow((x - e.x) / (e.w * .8), 4));
+    const ly = y - top; if (ly >= 0 && ly < lid && fx > .02) { const src = top - 2 - (lid - ly) * .35; samp(B, W, H, x, src, O, o); const a = fx; const t = [O[o], O[o + 1], O[o + 2]]; samp(B, W, H, x, sy, O, o); for (let k = 0; k < 3; k++) O[o + k] = O[o + k] * (1 - a) + t[k] * a; continue; }
+    samp(B, W, H, x, sy, O, o);
+  }
+  ph.wctx.putImageData(img, x0, y0);
+}
+function drawPhoto(now, m, blink, brow) {
+  if (!ph.ok) return; const L = PHOTOS[ph.k];
+  warpMouth(m); L.eyes.forEach(e => warpEye(e, blink, brow * e.h * .35));
+  const r = ph.stage.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1), W = Math.max(1, r.width), H = Math.max(1, r.height);
+  if (ph.cv.width !== Math.round(W * dpr) || ph.cv.height !== Math.round(H * dpr)) { ph.cv.width = Math.round(W * dpr); ph.cv.height = Math.round(H * dpr); }
+  const ctx = ph.ctx, sc = Math.max(W / ph.W, H / ph.H) * 1.07, ey = (L.eyes[0].y + L.eyes[1].y) / 2, fcx = (L.m.x + (L.eyes[0].x + L.eyes[1].x) / 2) / 2, fcy = (ey + L.m.y) / 2;
+  let ox = W / 2 - fcx * sc, oy = H * .4 - fcy * sc; ox = Math.min(0, Math.max(W - ph.W * sc, ox)); oy = Math.min(0, Math.max(H - ph.H * sc, oy));
+  const px = L.m.x, py = L.m.chin + 70, ang = state.headA, bob = state.headY;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#e9edf3'; ctx.fillRect(0, 0, W, H);
+  ctx.translate(ox, oy); ctx.scale(sc, sc); ctx.translate(px, py + bob); ctx.rotate(ang); ctx.scale(1 + state.breath, 1 + state.breath); ctx.translate(-px, -py);
+  ctx.imageSmoothingQuality = 'high'; ctx.drawImage(ph.work, 0, 0);
+}
+function mountStage(stage, ex) {
+  const L = PHOTOS[ex.k]; if (!L || !stage) { unmountStage(stage); return false; }
+  ph.stage = stage; ph.k = ex.k; ph.ok = false;
+  if (!ph.cv) { ph.cv = document.createElement('canvas'); ph.cv.className = 'phcv'; ph.cv.setAttribute('aria-hidden', 'true'); ph.ctx = ph.cv.getContext('2d'); ph.plate = document.createElement('div'); ph.plate.className = 'phplate'; }
+  if (!ph.cv.isConnected) { stage.insertBefore(ph.cv, stage.firstChild); stage.appendChild(ph.plate); }
+  ph.plate.textContent = ex.name;
+  const img = new Image(); img.onload = () => { if (ph.k !== ex.k) return; ph.img = img; ph.W = img.naturalWidth; ph.H = img.naturalHeight;
+    const b = document.createElement('canvas'); b.width = ph.W; b.height = ph.H; const bc = b.getContext('2d', {willReadFrequently: true}); bc.drawImage(img, 0, 0); ph.base = bc.getImageData(0, 0, ph.W, ph.H).data;
+    ph.work = document.createElement('canvas'); ph.work.width = ph.W; ph.work.height = ph.H; ph.wctx = ph.work.getContext('2d'); ph.wctx.drawImage(img, 0, 0);
+    ph.ok = true; stage.classList.add('photo'); };
+  img.onerror = () => unmountStage(stage); img.src = L.src;
+  return true;
+}
+function unmountStage(stage) { ph.ok = false; if (stage) stage.classList.remove('photo'); }
+
 /* ---------- runtime ---------- */
 const state = {cur: {...V.rest}, plan: null, unit: 70, t0: 0, tStart: 0, active: false, hold: false, ms: null, fem: true, P: 'av', root: null, blinkAt: 0, browUp: 0, lastV: 'rest'};
 const q = sel => state.root ? state.root.querySelector(sel) : null;
@@ -163,7 +236,9 @@ let lastT = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
   state.cur = lerp(state.cur, target(now), 1 - Math.exp(-dt * 22)); apply(state.cur);
-  if (state.root) {
+  { const sp = state.active ? 1 : 0; state.headA = (Math.sin(now / 1900) * .006 + sp * (Math.sin(now / 430) * .008 + Math.sin(now / 1100) * .006)); state.headY = Math.sin(now / 1400) * 1.2 + sp * Math.sin(now / 260) * 2.2 * state.cur.o; state.breath = Math.sin(now / 1500) * .004; }
+  if (ph.ok) { state.browUp *= Math.exp(-dt * 3); if (now > state.blinkAt) { state.blinkAt = now + 2200 + Math.random() * 3800; state.blinkStart = now; } const bt = (now - (state.blinkStart || -1e9)) / 140, lid = bt < 0 || bt > 2 ? 0 : (bt < 1 ? bt : 2 - bt); drawPhoto(now, state.cur, lid, state.browUp); }
+  else if (state.root) {
     const P = state.P, head = q('.' + P + 'head'), body = q('.' + P + 'body'), brows = q('.' + P + 'brows');
     const sway = Math.sin(now / 1900) * .8 + (state.active ? Math.sin(now / 420) * .6 : 0), nod = state.active ? Math.sin(now / 260) * .6 * state.cur.o : 0;
     if (head) head.setAttribute('transform', `rotate(${sway.toFixed(2)} 300 330) translate(0 ${(nod + Math.sin(now / 1400) * .6).toFixed(2)})`);
@@ -181,7 +256,8 @@ requestAnimationFrame(frame);
 
 /* speech hooks */
 const AV = window.AV = {
-  mount, thumb, LOOKS,
+  mount, LOOKS, PHOTOS, mountStage, unmountStage,
+  thumb(ex, id) { const P = PHOTOS[ex.k]; return P ? `<img src="${P.face}" alt="">` : thumb(ex, id); },
   plan(text, rate = 1) { state.plan = plan(text); state.unit = 1000 / (14.5 * (rate || 1)); state.ms = null; state.hold = false; state.active = false; },
   start() { state.t0 = state.tStart = performance.now(); state.ms = null; state.active = true; },
   boundary(ci, name) { const p = state.plan; if (!p || !state.active || (name && name !== 'word')) return; const s = p.seq.find(x => x.ci >= ci); if (!s) return; const now = performance.now(), el = now - state.tStart;
