@@ -143,7 +143,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const panel=$('#panel'), stage=$('#stage');
 let BANK=null, byId={}, cap={tts:null,dict:null,sample:null,db:null};
 const KEY='ielts-mock-v1';
-let S={a:[],b:[],c:[],hist:[],set:{voice:'claude',rate:1,veil:false,autoNext:true,ex:'random',dv:''}};
+let S={a:[],b:[],c:[],hist:[],set:{voice:'auto',rate:1,veil:false,autoNext:true,ex:'random',dv:'',kok:false}};
 try{const o=JSON.parse(localStorage.getItem(KEY)||'null');if(o)S=Object.assign(S,o,{set:Object.assign(S.set,o.set||{})})}catch(e){}
 const used={a:new Set(S.a),b:new Set(S.b),c:new Set(S.c)};
 let dbRef=null, dbReady=false, saveT=null;
@@ -155,10 +155,10 @@ let speaking=false;
 function talk(on,label){stage.classList.toggle('talk',on);$('#tagTxt').textContent=label||(on?'Examiner speaking':'Examiner listening')}
 /* the examiner panel: two women and two men, each with a matching voice and a lip-synced portrait (avatar.js) */
 const EXAMINERS=[
- {k:'alex',name:'Alex',g:'f',voice:'rounded',jk:'#d7263d',blurb:'Warm and steady'},
- {k:'sam',name:'Sam',g:'m',voice:'buttery',jk:'#1f2a44',blurb:'Deep and relaxed'},
- {k:'robin',name:'Robin',g:'f',voice:'airy',jk:'#127a4a',blurb:'Light and friendly'},
- {k:'jordan',name:'Jordan',g:'m',voice:'glassy',jk:'#5b3fa8',blurb:'Crisp and formal'}];
+ {k:'alex',name:'Alex',g:'f',kv:'bf_emma',voice:'rounded',jk:'#d7263d',blurb:'British accent, warm and steady'},
+ {k:'sam',name:'Sam',g:'m',kv:'bm_george',voice:'buttery',jk:'#1f2a44',blurb:'British accent, deep and calm'},
+ {k:'robin',name:'Robin',g:'f',kv:'af_heart',voice:'airy',jk:'#127a4a',blurb:'American accent, friendly'},
+ {k:'jordan',name:'Jordan',g:'m',kv:'am_michael',voice:'glassy',jk:'#5b3fa8',blurb:'American accent, relaxed'}];
 let EX=EXAMINERS[0];
 function setExaminer(k){EX=EXAMINERS.find(e=>e.k===k)||EXAMINERS[Math.random()*EXAMINERS.length|0];
   const host=document.getElementById('person');if(host&&window.AV){AV.mount(host,EX);AV.mountStage(stage,EX)}
@@ -171,13 +171,46 @@ function devSpeak(text){return new Promise(res=>{try{const ss=window.speechSynth
   const vs=devVoices();const v=(S.set.dv&&vs.find(x=>x.name===S.set.dv))||(window.AV?AV.pickVoice(vs,EX.g):vs[0]);if(v){u.voice=v;u.lang=v.lang}
   if(window.AV){u.pitch=S.set.dv?1:AV.pitchFor(v,EX.g);AV.plan(text,u.rate);u.onstart=()=>AV.start();u.onboundary=e=>AV.boundary(e.charIndex,e.name)}
   let done=false;const fin=()=>{window.AV&&AV.stop();if(!done){done=true;res()}};u.onend=u.onerror=fin;ss.speak(u);setTimeout(fin,Math.max(5000,text.length*110))}catch(e){res()}})}
-async function speak(text){speaking=true;talk(true,EX.name+' is speaking');
-  try{if(S.set.voice==='claude'&&cap.tts){window.AV&&AV.plan(text,S.set.rate);await cap.tts.speak(text,{voice:EX.voice,rate:S.set.rate,language:'en'})}else if(S.set.voice!=='off'){await devSpeak(text)}}
-  catch(e){if(!(e&&e.code==='viewer_stopped')&&S.set.voice!=='off')await devSpeak(text)}
-  window.AV&&AV.stop();speaking=false;talk(false,'Your turn')}
+/* ---- natural human-like voices: Kokoro neural TTS running in the browser (downloads once, then cached) ---- */
+if(S.set.voice==='claude')S.set.voice='auto';
+const inArtifact=!!(window.claude&&window.claude.use);
+const K={tts:null,ready:false,loading:false,pct:0,err:null,cache:new Map(),q:Promise.resolve()};
+async function loadKokoro(){if(K.ready||K.loading||inArtifact)return;K.loading=true;K.err=null;voiceNote();
+  try{const m=await import('https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js');const files={};
+    K.tts=await m.KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm',progress_callback:p=>{if(p&&p.status==='progress'&&p.total){files[p.file]=[p.loaded,p.total];let l=0,t=0;for(const k in files){l+=files[k][0];t+=files[k][1]}K.pct=Math.round(100*l/t);voiceNote()}}});
+    K.ready=true;S.set.kok=true;save()}catch(e){K.err=String((e&&e.message)||e).slice(0,140)}
+  K.loading=false;voiceNote()}
+function kGen(text,kv){const key=kv+'|'+S.set.rate+'|'+text;
+  if(!K.cache.has(key)){const job=K.q.then(()=>K.tts.generate(text,{voice:kv,speed:S.set.rate}));K.q=job.catch(()=>{});K.cache.set(key,job);job.catch(()=>K.cache.delete(key));
+    if(K.cache.size>60)K.cache.delete(K.cache.keys().next().value)}
+  return K.cache.get(key)}
+const sentences=t=>t.split(/(?<=[.?!])\s+/).map(x=>x.trim()).filter(Boolean);
+function engine(){const v=S.set.voice;if(v==='off'||v==='device')return v;if(cap.tts)return'claude';if(K.ready)return'ai';return'device'}
+function prefetch(text){try{if(engine()==='ai'&&text)sentences(text).forEach(x=>kGen(x,EX.kv))}catch(e){}}
+let AC=null,AN=null,SRC=null,LBUF=null,lvlRaf=0,spkId=0;
+function ac(){if(!AC){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;AC=new C();AN=AC.createAnalyser();AN.fftSize=1024;AN.connect(AC.destination);LBUF=new Uint8Array(AN.fftSize)}return AC}
+document.addEventListener('pointerdown',()=>{try{const c=ac();if(c&&c.state==='suspended')c.resume()}catch(e){}},{passive:true});
+function levelLoop(){if(!SRC||!AN){window.AV&&AV.level&&AV.level(null);return}AN.getByteTimeDomainData(LBUF);let sum=0;for(let i=0;i<LBUF.length;i++){const v=(LBUF[i]-128)/128;sum+=v*v}
+  window.AV&&AV.level&&AV.level(Math.sqrt(sum/LBUF.length));lvlRaf=requestAnimationFrame(levelLoop)}
+function playRaw(raw,text,my){return new Promise(res=>{const c=ac();if(!c||my!==spkId)return res();
+  const buf=c.createBuffer(1,raw.audio.length,raw.sampling_rate);buf.copyToChannel(raw.audio,0);
+  SRC=c.createBufferSource();SRC.buffer=buf;SRC.connect(AN);
+  SRC.onended=()=>{SRC=null;cancelAnimationFrame(lvlRaf);window.AV&&(AV.stop(),AV.level&&AV.level(null));res()};
+  c.resume().catch(()=>{});
+  if(window.AV){AV.plan(text,S.set.rate);AV.fit&&AV.fit(buf.duration*1000);AV.start()}
+  SRC.start();levelLoop()})}
+const timeout=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('slow')),ms))]);
+async function aiSpeak(text,my){const parts=sentences(text);parts.forEach(x=>kGen(x,EX.kv));
+  for(const x of parts){if(my!==spkId)return;const raw=await timeout(kGen(x,EX.kv),25000);if(my!==spkId)return;talk(true,EX.name+' is speaking');await playRaw(raw,x,my)}}
+async function speak(text){hush();const my=++spkId;speaking=true;const e=engine();
+  talk(true,e==='ai'?EX.name+' is about to speak…':EX.name+' is speaking');
+  try{if(e==='claude'){window.AV&&AV.plan(text,S.set.rate);await cap.tts.speak(text,{voice:EX.voice,rate:S.set.rate,language:'en'})}
+    else if(e==='ai'){await aiSpeak(text,my)}else if(e==='device'){await devSpeak(text)}}
+  catch(err){if(!(err&&err.code==='viewer_stopped')&&e!=='off'&&my===spkId)await devSpeak(text)}
+  if(my===spkId){window.AV&&AV.stop();speaking=false;talk(false,'Your turn')}}
 const pick=a=>a[Math.random()*a.length|0];
 const ACK=['Okay.','Right.','Thank you.','Alright.','I see.','Okay, thank you.','Mm-hm.'];
-function hush(){window.AV&&AV.stop();try{cap.tts&&cap.tts.stop()}catch(e){}try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}speaking=false;talk(false)}
+function hush(){spkId++;window.AV&&AV.stop();try{cap.tts&&cap.tts.stop()}catch(e){}try{window.speechSynthesis&&speechSynthesis.cancel()}catch(e){}try{if(SRC){SRC.onended&&SRC.onended();SRC.stop()}}catch(e){}SRC=null;speaking=false;talk(false)}
 
 /* ---------- speech in ---------- */
 const Rec=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -197,7 +230,7 @@ async function stopListen(){if(!listening)return;listening=false;try{if(cap.dict
 /* ---------- capabilities ---------- */
 async function initCaps(){if(!(window.claude&&window.claude.use))return;
   const u=n=>window.claude.use(n).catch(()=>null);
-  u('tts').then(t=>{cap.tts=t;if(t&&window.AV){try{t.onPosition(({ms})=>AV.position(ms));t.onState(({state})=>{if(state==='idle')AV.stop()})}catch(e){}}renderSettingsNote()});
+  u('tts').then(t=>{cap.tts=t;voiceNote();if(t&&window.AV){try{t.onPosition(({ms})=>AV.position(ms));t.onState(({state})=>{if(state==='idle')AV.stop()})}catch(e){}}renderSettingsNote()});
   u('dictation').then(d=>{cap.dict=d;if(d){d.onFinal(({text})=>onFinalCb&&onFinalCb(text));d.onPartial(({text})=>onPartCb&&onPartCb(text));d.onState(({state})=>{if(state==='idle'&&listening){listening=false;micUI&&micUI(false)}})}renderSettingsNote()});
   u('sample').then(s=>{cap.sample=s;renderSettingsNote()});
   const [db,user]=await Promise.all([u('db'),u('user')]);
@@ -248,6 +281,13 @@ function meters(){if(!BANK)return;const m=[['Part 1',used.a,BANK.p1.length,'a'],
 function renderSettingsNote(){const el=$('#capNote');if(!el)return;
   el.textContent=[cap.sample?'Examiner feedback by Claude is on.':'Claude feedback is not available in this view, so you’ll get an offline estimate.',
     cap.dict||Rec?'Voice answers are available.':'Voice input isn’t available here: type, or use your keyboard’s mic key.'].join(' ')}
+function voiceNote(){const el=document.getElementById('vbox');if(!el)return;
+  if(cap.tts){el.innerHTML='<span class="note">✓ Natural voices are on.</span>';return}
+  if(inArtifact){el.innerHTML='<span class="note">Natural voices load when the page connects to Claude.</span>';return}
+  if(K.ready){el.innerHTML='<span class="note" style="color:var(--ok);font-weight:600">✓ Natural voices ready. They run on your phone, even offline.</span>';return}
+  if(K.loading){el.innerHTML=`<span class="spin"></span><span class="note">Downloading natural voices… ${K.pct}% (one time only)</span>`;return}
+  el.innerHTML=`<button class="pri" id="kdl">Download natural voices (90 MB, once)</button><span class="note">${K.err?'Couldn’t load them: '+esc(K.err)+'. Using the device voice for now.':'Until then the examiners use your device’s built-in voice. Best on Wi-Fi.'}</span>`;
+  document.getElementById('kdl').onclick=loadKokoro}
 function home(){view='home';hush();meters();talk(false,'Examiner ready');
   const h=S.hist.slice(-8).reverse();
   panel.innerHTML=`<div class="home"><h2>Sit a full speaking test</h2>
@@ -258,10 +298,11 @@ function home(){view='home';hush();meters();talk(false,'Examiner ready');
    <button class="mode" data-m="p2"><b>Part 2 cue card</b><span>1 minute to plan, 2 minutes to talk</span></button>
    <button class="mode" data-m="p3"><b>Part 3 discussion</b><span>5 deeper follow-up questions</span></button>
   </div>
-  <div class="box"><b>Choose your examiner</b><p class="note" style="margin:2px 0 10px">Each examiner has their own natural, human-sounding voice. Tap Listen to hear them.</p>
+  <div class="box"><b>Choose your examiner</b><p class="note" style="margin:2px 0 10px">Each examiner has their own human-sounding voice and accent. Tap Listen to hear them.</p>
+   <div id="vbox" class="row" style="margin-bottom:10px"></div>
    <div class="exs">${EXAMINERS.map(e=>`<div class="exc ${S.set.ex===e.k?'sel':''}" data-ex="${e.k}"><span class="thumb">${window.AV?AV.thumb(e):''}</span><b>${e.name}</b><small class="note">${e.blurb}</small><div class="row"><button data-pick="${e.k}">Choose</button><button data-hear="${e.k}" aria-label="Listen to ${e.name}">▶ Listen</button></div></div>`).join('')}
    <div class="exc ${S.set.ex==='random'?'sel':''}" data-ex="random"><span class="swatch" style="background:linear-gradient(90deg,#d7263d,#1f2a44,#127a4a,#5b3fa8)"></span><b>Surprise me</b><small class="note">A different examiner each test, like the real exam</small><div class="row"><button data-pick="random">Choose</button></div></div></div></div>
-  <div class="box"><div class="row"><label for="voice">Voice source</label><select id="voice"><option value="claude">Natural voice (Claude)</option><option value="device">This device’s voice</option><option value="off">No voice (read only)</option></select>
+  <div class="box"><div class="row"><label for="voice">Voice source</label><select id="voice"><option value="auto">Natural human-like voice</option><option value="device">This device’s built-in voice</option><option value="off">No voice (read only)</option></select>
    <span id="dvWrap" class="row"><label for="dv">Device voice</label><select id="dv"></select></span>
    <label for="rate">Speed</label><select id="rate"><option value="0.85">Slow</option><option value="1">Normal</option><option value="1.15">Fast</option></select></div>
    <label class="chk"><input type="checkbox" id="veil"> Hide question text until I tap it (like the real test)</label>
@@ -277,6 +318,7 @@ function home(){view='home';hush();meters();talk(false,'Examiner ready');
   $('#dv').onchange=e=>{S.set.dv=e.target.value;save();devSpeak('Hello, I’ll be your examiner today.')};
   panel.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>{S.set.ex=b.dataset.pick;save();panel.querySelectorAll('.exc').forEach(c=>c.classList.toggle('sel',c.dataset.ex===S.set.ex));setExaminer(S.set.ex);if(S.set.ex!=='random')speak(`Hello, my name is ${EX.name}, and I’ll be your examiner today.`)});
   panel.querySelectorAll('[data-hear]').forEach(b=>b.onclick=()=>{setExaminer(b.dataset.hear);speak(`Hello, my name is ${EX.name}. Could you tell me your full name, please?`)});
+  voiceNote();
   $('#voice').value=S.set.voice;$('#rate').value=String(S.set.rate);$('#veil').checked=S.set.veil;$('#autoNext').checked=S.set.autoNext;
   ['voice','rate'].forEach(k=>$('#'+k).onchange=e=>{S.set[k]=k==='rate'?+e.target.value:e.target.value;save();$('#dvWrap').classList.toggle('hide',S.set.voice!=='device')});
   ['veil','autoNext'].forEach(k=>$('#'+k).onchange=e=>{S.set[k]=e.target.checked;save()});
@@ -305,18 +347,21 @@ function header(st){const parts=[...new Set(T.steps.map(s=>s.part))];
   <div class="qtop"><span>${esc(T.label)} · ${T.i+1} of ${T.steps.length}${st.topic&&st.part===1?' · '+esc(st.topic):''}</span><button id="quit" style="min-height:36px">End test</button></div>`}
 function step(){clearInterval(tick);const st=T.steps[T.i];if(!st)return finish();
   st.part===2?cardStep(st):qStep(st)}
-function qStep(st){const prev=T.steps[T.i-1];let say='';
-  if(!T.greeted&&st.part===1&&T.steps.length>1){const hr=new Date().getHours();say+=`Good ${hr<12?'morning':hr<17?'afternoon':'evening'}. My name is ${EX.name}, and I’ll be your examiner today. `;T.greeted=true}
+function sayFor(i){const st=T.steps[i];if(!st)return'';if(st.say)return st.say;
+  if(st.part===2)return st.say=`Now, I’m going to give you a topic and I’d like you to talk about it for one to two minutes. Before you talk, you’ll have one minute to think about what you’re going to say. You can make some notes if you wish. Here is your topic. ${st.card.title}.`;
+  const prev=T.steps[i-1];let say='';
+  if(i===0&&st.part===1&&T.steps.length>1){const hr=new Date().getHours();say+=`Good ${hr<12?'morning':hr<17?'afternoon':'evening'}. My name is ${EX.name}, and I’ll be your examiner today. `}
   if(prev&&prev.part===st.part)say+=pick(ACK)+' ';
   if(!prev||prev.part!==st.part)say+=(st.part===1?'In this first part, I’d like to ask you some questions about yourself.':'We’ve been talking about '+(prev&&prev.part===2?'that topic':'this')+', and now I’d like to discuss with you some more general questions related to it.')+' ';
   if(st.part===1&&st.firstOfTopic&&T.steps.length>1)say+=`${prev&&prev.part===1?pick(['Now, let’s move on to','Let’s talk about','Now I’d like to ask you about']):'Let’s talk about'} ${st.topic.toLowerCase().replace(/\s*\/.*$/,'')}. `;
-  say+=st.q;
+  say+=st.q;return st.say=say}
+function qStep(st){const say=sayFor(T.i);
   panel.innerHTML=header(st)+`<div class="qtxt ${S.set.veil?'veil':''}" id="qt" tabindex="0">${esc(st.q)}</div>
   <div class="row"><button id="rep">Repeat the question</button></div>
   ${answerBlock(st.part===1?'Aim for 2–4 sentences (about 20–30 seconds).':'Give a reason, an example and a contrast (about 40–60 seconds).')}`;
   $('#qt').onclick=()=>$('#qt').classList.remove('veil');
   $('#rep').onclick=()=>speak(st.q);$('#quit').onclick=quit;
-  wireAnswer(st,0);speak(say)}
+  wireAnswer(st,0);speak(say);prefetch(sayFor(T.i+1))}
 function answerBlock(hint){return `<div class="inrow"><button class="mic" id="mic" aria-label="Start answering"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
   <div><div class="timer" id="tm">0:00</div><div class="note" id="mst">Tap the red button and speak. ${esc(hint)}</div></div></div>
   <div class="live" id="live"></div>
@@ -329,12 +374,12 @@ function wireAnswer(st,limit){let t0=null,secs=0,usedMic=false;confs=[];const an
   mic.onclick=()=>{if(listening){stopListen();micUI(false);return}hush();run();
     startListen(t=>{ans.value=(ans.value?ans.value.trimEnd()+' ':'')+t.trim()},p=>{$('#live').textContent=p},(on,msg)=>{if(on)usedMic=true;micUI(on,msg);if(!on)ans.focus()})};
   ans.oninput=()=>{run()};
-  const done=async()=>{clearInterval(tick);await stopListen();if(!t0)secs=0;
+  let fin=false;const done=async()=>{if(fin)return;fin=true;clearInterval(tick);panel.querySelectorAll('#next,#skip,#mic').forEach(x=>x.disabled=true);await stopListen();if(!t0)secs=0;
     T.ans.push({part:st.part,q:st.part===2?st.card.title:st.q,bul:st.part===2?st.card.b:null,a:ans.value.trim(),secs:Math.round(secs),conf:confs.length?confs.reduce((x,y)=>x+y,0)/confs.length:null,voice:usedMic});
     ({1:used.a,2:used.b,3:used.c})[st.part].add(st.id);save();meters();T.i++;
     if(st.part===2&&T.steps[T.i]&&T.steps[T.i].part===3){await speak('Thank you. That’s the end of part two.')}
     if(!T.steps[T.i]&&T.steps.length>1){await speak('Thank you. That is the end of the speaking test.')}
-    if(S.set.autoNext||!T.steps[T.i])step();else{panel.querySelector('#next').textContent='Next question →';panel.querySelector('#next').onclick=step}};
+    if(S.set.autoNext||!T.steps[T.i])step();else{const nx=panel.querySelector('#next');nx.disabled=false;nx.textContent='Next question →';nx.onclick=step}};
   $('#next').onclick=done;$('#skip').onclick=()=>{ans.value='';done()}}
 function cardStep(st){const c=st.card;
   panel.innerHTML=header(st)+`<div class="cue"><h3>${esc(c.title)}</h3><p>You should say:</p><ul>${c.b.map(b=>`<li>${esc(b)}</li>`).join('')}</ul></div>
@@ -343,7 +388,7 @@ function cardStep(st){const c=st.card;
   <div class="ctrl"><button class="pri" id="go">Start speaking now</button></div></div>
   <div id="talkBox" class="hide">${answerBlock('Keep going until the examiner stops you at 2:00.')}</div>`;
   $('#quit').onclick=quit;
-  speak(`Now, I’m going to give you a topic and I’d like you to talk about it for one to two minutes. Before you talk, you’ll have one minute to think about what you’re going to say. You can make some notes if you wish. Here is your topic. ${c.title}.`);
+  speak(sayFor(T.i));prefetch('All right? Remember you have one to two minutes for this. Please start speaking now.');prefetch(sayFor(T.i+1));
   let left=60;tick=setInterval(()=>{left--;$('#pt').textContent=fmt(Math.max(0,left));if(left<=0)go()},1000);
   const go=()=>{clearInterval(tick);hush();$('#prepBox').classList.add('hide');$('#talkBox').classList.remove('hide');$('#tm').textContent='2:00';
     wireAnswer(st,120);talk(false,'Your 2 minutes');speak('All right? Remember you have one to two minutes for this. Please start speaking now.')};
@@ -413,7 +458,7 @@ function renderFb(r,b,o,A,off){talk(false,'Feedback ready');
 
 /* ---------- boot ---------- */
 panel.innerHTML='<p class="lead"><span class="spin"></span> Loading the question bank…</p>';
-(window.BANK?Promise.resolve(window.BANK):fetch('bank.json').then(r=>r.json())).then(b=>{prep(b);setExaminer(S.set.ex==='random'?'alex':S.set.ex);home();initCaps()}).catch(()=>{panel.innerHTML='<p class="lead">The question bank could not load. Reload the page to try again.</p>'});
+(window.BANK?Promise.resolve(window.BANK):fetch('bank.json').then(r=>r.json())).then(b=>{prep(b);setExaminer(S.set.ex==='random'?'alex':S.set.ex);home();initCaps();if(S.set.kok&&!inArtifact)loadKokoro()}).catch(()=>{panel.innerHTML='<p class="lead">The question bank could not load. Reload the page to try again.</p>'});
 try{window.speechSynthesis&&speechSynthesis.getVoices()}catch(e){}
 }
 </script>

@@ -222,7 +222,8 @@ function apply(m) {
   if (chin) chin.setAttribute('cy', g.yl + g.lth + 10);
 }
 const lerp = (a, b, k) => { const o = {}; for (const key in a) o[key] = a[key] + (b[key] - a[key]) * k; return o; };
-function target(now) {
+function target(now) { const tv0 = target0(now); if (state.lvl == null || !state.active) return tv0; const g = Math.min(1, Math.max(0, (state.lvl - .012) * 9)); return {...tv0, o: tv0.o * (.15 + .85 * g)}; }
+function target0(now) {
   const p = state.plan; if (!state.active || !p || !p.seq.length) return V.rest;
   let pos = state.ms != null ? (state.ms + Math.min(150, now - state.msAt)) / state.unit : (now - state.t0) / state.unit;
   if (pos >= p.total) { if (state.hold) return V.rest; pos = p.total - 6 + ((pos - p.total) % 6); }
@@ -264,6 +265,8 @@ const AV = window.AV = {
     if (s.at > 3 && el > 300) state.unit = state.unit * .5 + (el / s.at) * .5; state.t0 = now - s.at * state.unit; },
   position(ms) { if (!state.active) state.active = true; state.ms = ms; state.msAt = performance.now(); },
   stop() { state.active = false; state.ms = null; },
+  fit(ms) { const p = state.plan; if (p && p.total && ms > 0) { state.unit = ms / p.total; state.hold = true; } },
+  level(x) { state.lvl = x; },
   pickVoice(vs, gender) {
     const male = /\b(male|man|david|mark|guy|ryan|thomas|george|daniel|alex|fred|oliver|arthur|aaron|james|brian|eric|christopher|roger|steffan|william|liam|rishi|tom|lee|gordon|reed|rocko|grandpa|ralph|junior|bruce)\b/i,
           female = /\b(female|woman|zira|hazel|susan|sonia|libby|jenny|aria|samantha|karen|moira|tessa|serena|kate|fiona|victoria|allison|ava|joanna|emma|amy|olivia|natasha|clara|michelle|nancy|catherine|martha|veena|isha|shelley|sandy|flo|grandma|kathy|vicki|heera|neerja|ana|emily)\b/i;
